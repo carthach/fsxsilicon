@@ -63,6 +63,7 @@ An Xbox Wireless Controller over Bluetooth works out of the box, with rumble; ot
   - `wined3d-no3d-sm3-caps.diff` lets FSX's DX9 capability check pass while it renders through DX10.
   - `kernelbase-steamwebhelper-inprocess-gpu.diff` fixes Steam's black window on macOS.
   - `winemac-dxmt-compat.diff`: the window lookup table DXMT expects, in the layout Wine 11 no longer has.
+  - `winemac-offscreen-clamp.diff` keeps FSX's main window from getting stuck off screen after loading.
 - **DXMT** (`patches/dxmt/dxmt-fsx.diff`), its 32-bit side built with llvm-mingw:
   - 32-bit uploads (staging ring, constant buffers) become `memcpy` instead of a WoW64 call per update.
   - Vertex shader variants without an input layout no longer fail to build a Metal pipeline.

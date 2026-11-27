@@ -101,15 +101,22 @@ kills a leftover one first.
 
 ## FSX (`./fsxsilicon install`)
 
-Copies `runtime/dxmt/*.dll`, `fsxopt.dll` and `fsxrumble.exe` into the FSX folder (`runtime/FSX` links to it), writes
-`exe.xml` (starts fsxrumble with FSX) if there isn't one, and sets in FSX's config file. That is
-`%APPDATA%\Microsoft\FSX\fsx.CFG` when FSX: Steam Edition is the only FSX installed, and `FSX-SE\fsx_se.CFG` when it
-sits beside the boxed FSX; `install` picks the folder in which FSX's first run created `scenery.cfg`.
+Copies `runtime/dxmt/*.dll`, `fsxopt.dll` and `fsxrumble.exe` into the FSX folder (`runtime/FSX` links to it). Then,
+in both of FSX's settings folders, it writes `exe.xml` (starts fsxrumble with FSX) if there isn't one and sets the
+options below. FSX: Steam Edition reads `%APPDATA%\Microsoft\FSX\fsx.CFG` when it is the only FSX installed, and
+`FSX-SE\fsx_se.CFG` when it sits beside the boxed FSX. A config without these options makes FSX stop with "This
+graphics card does not meet minimum requirements for shader support", so `install` doesn't try to guess which one is used.
 - `[GRAPHICS] D3D10=1`: DX10 preview mode. Without it FSX takes its DX9 path, which can't render here, and quits.
 - `[JobScheduler] AffinityMask=62`: FSX's hyper-threading detection gives mask 2 under Rosetta.
 - `[Trusted] fsxrumble.exe.<hash>=1`: FSX asks once whether to trust a new add-on executable (and again after every
   rebuild). Under Wine that prompt can be dismissed unseen, which records `=0` or `=-1`. Run `./fsxsilicon install` again
   (FSX closed) after FSX has seen a new fsxrumble.exe.
+
+**Window position**: while it loads, FSX parks its main window at 20000,20000. Cocoa windows can't go beyond 16000, so
+winemac clamps the frame and used to report the clamp back to FSX as a move; FSX then took 16000,16000 as the window's
+real position, never brought it back on screen and saved it as `[MAIN] Location` (FSX running, with sound, but no
+window). `winemac-offscreen-clamp.diff` stops that report. For configs saved before the fix, `./fsxsilicon fsx` drops a
+`Location` that is off every screen.
 
 The first FSX run asks to set the new default key mappings: answer Yes.
 

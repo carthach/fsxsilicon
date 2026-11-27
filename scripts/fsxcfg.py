@@ -1,8 +1,10 @@
-"""Edit FSX's fsx_se.CFG in place (CRLF ini; keeps everything else as it is).
+"""Edit FSX's config file (fsx.CFG or fsx_se.CFG) in place (CRLF ini; keeps everything else as it is).
 
   python3 -I fsxcfg.py FILE set SECTION KEY VALUE   set KEY=VALUE in [SECTION] (adds the section or key if missing)
   python3 -I fsxcfg.py FILE trust PREFIX            set every [Trusted] entry starting with PREFIX to 1
                                                      (FSX's "trust this add-on?" prompt can be dismissed unseen in Wine)
+  python3 -I fsxcfg.py FILE offscreen               remove [MAIN] Location (the saved window position) if it is
+                                                     off every screen (winemac-offscreen-clamp.diff has the story)
 """
 import os
 import sys
@@ -52,6 +54,27 @@ def set_key(lines, section, key, value):
     lines.insert(end, '%s=%s' % (key, value))
 
 
+# No display arrangement reaches this far; FSX saved positions like 14484,16760 before winemac-offscreen-clamp.diff
+OFFSCREEN = 10000
+
+
+def drop_offscreen_location(lines):
+    r = section_range(lines, 'MAIN')
+    if r:
+        for i in range(*r):
+            k, _, v = lines[i].partition('=')
+            if k.strip().lower() == 'location':
+                try:
+                    coords = [int(c) for c in v.split(',')[:4]]
+                except ValueError:
+                    return False
+                if any(abs(c) >= OFFSCREEN for c in coords):
+                    del lines[i]
+                    return True
+                return False
+    return False
+
+
 def trust(lines, prefix):
     r = section_range(lines, 'Trusted')
     n = 0
@@ -72,6 +95,11 @@ def main(argv):
     elif len(argv) == 4 and argv[2] == 'trust':
         lines = load(argv[1])
         if trust(lines, argv[3]):
+            save(argv[1], lines)
+    elif len(argv) == 3 and argv[2] == 'offscreen':
+        lines = load(argv[1])
+        if drop_offscreen_location(lines):
+            print('%s: removed an off-screen window position' % os.path.basename(argv[1]))
             save(argv[1], lines)
     else:
         sys.exit(__doc__)

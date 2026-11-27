@@ -1,0 +1,29 @@
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -1713,8 +1713,24 @@
+     if (data->rects.window.left == rect.left && data->rects.window.top == rect.top)
+         flags |= SWP_NOMOVE;
+     else
+-        TRACE("%p moving from (%d,%d) to (%d,%d)\n", hwnd, data->rects.window.left,
+-              data->rects.window.top, rect.left, rect.top);
++    {
++        /* fsxsilicon: a window placed beyond Cocoa's limits (FSX parks its main window at 20000,20000 while it
++         * loads) has its Cocoa frame clamped by constrain_window_frame. Don't report that clamp back as a move:
++         * the app would take the clamped spot as the window's real position and never bring it back on screen. */
++        CGRect wanted = cgrect_from_rect(data->rects.visible);
++        CGPoint clamped = wanted.origin;
++
++        constrain_window_frame(&clamped, NULL);
++        if (!CGPointEqualToPoint(clamped, wanted.origin) &&
++            CGPointEqualToPoint(clamped, event->window_frame_changed.frame.origin))
++        {
++            TRACE("%p ignoring clamped Cocoa origin %s\n", hwnd, wine_dbgstr_cgrect(event->window_frame_changed.frame));
++            flags |= SWP_NOMOVE;
++        }
++        else
++            TRACE("%p moving from (%d,%d) to (%d,%d)\n", hwnd, data->rects.window.left,
++                  data->rects.window.top, rect.left, rect.top);
++    }
+ 
+     if ((data->rects.window.right - data->rects.window.left == width &&
+          data->rects.window.bottom - data->rects.window.top == height) ||

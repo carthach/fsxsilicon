@@ -50,12 +50,10 @@ cmd_deps() {
 cmd_build() { "$REPO/scripts/build.sh" "$@"; ok "next: ./fsxsilicon setup"; }
 
 users_dir() { echo "$PREFIX/drive_c/users/$USER"; }
-# FSX: Steam Edition keeps its settings in Microsoft\FSX-SE\fsx_se.CFG when the boxed FSX is also installed, and
-# in Microsoft\FSX\fsx.CFG when it is the only FSX. Its first run creates scenery.cfg in the folder it uses.
-fsx_appdata() {
-    local m="$(users_dir)/AppData/Roaming/Microsoft"
-    if [ -f "$m/FSX/scenery.cfg" ] && [ ! -f "$m/FSX-SE/scenery.cfg" ]; then echo "$m/FSX"; else echo "$m/FSX-SE"; fi
-}
+# FSX: Steam Edition keeps its settings in Microsoft\FSX\fsx.CFG when it is the only FSX, and in
+# Microsoft\FSX-SE\fsx_se.CFG when the boxed FSX is also installed. install sets up both: in the one it doesn't
+# set up, FSX would start with a fresh config and stop with "does not meet minimum requirements for shader support".
+fsx_appdata_dirs() { local m="$(users_dir)/AppData/Roaming/Microsoft"; echo "$m/FSX"; echo "$m/FSX-SE"; }
 fsx_cfg() { case "$1" in */FSX) echo "$1/fsx.CFG" ;; *) echo "$1/fsx_se.CFG" ;; esac; }
 
 # true if FILE is missing or is one of Wine's own DLLs
@@ -119,7 +117,15 @@ cmd_steam() {
     disown
     ok "Steam starting (log: $log; FSXSILICON_X87=${FSXSILICON_X87:-1})"
 }
-cmd_fsx() { [ -f "$FSX_DIR/fsx.exe" ] || die "FSX isn't installed in the prefix yet"; cmd_steam -applaunch 314160; }
+# Earlier builds let FSX save a window position off every screen (winemac-offscreen-clamp.diff); drop such a one
+cmd_fsx() {
+    [ -f "$FSX_DIR/fsx.exe" ] || die "FSX isn't installed in the prefix yet"
+    local a cfg
+    while read -r a; do
+        cfg=$(fsx_cfg "$a"); [ ! -f "$cfg" ] || python3 -I "$REPO/scripts/fsxcfg.py" "$cfg" offscreen
+    done < <(fsx_appdata_dirs)
+    cmd_steam -applaunch 314160
+}
 
 cmd_stop() { [ -x "$WINE_INSTALL/bin/wineserver" ] && WINEPREFIX="$PREFIX" "$WINE_INSTALL/bin/wineserver" -k || true; ok "stopped"; }
 
@@ -132,19 +138,22 @@ cmd_install() {
     cp "$RUNTIME"/dxmt/*.dll "$RUNTIME/addons/fsxopt.dll" "$RUNTIME/addons/fsxrumble.exe" "$FSX_DIR/"
     ln -sfn "${FSX_DIR#$RUNTIME/}" "$RUNTIME/FSX" 2>/dev/null || true
 
-    local a; a=$(fsx_appdata); mkdir -p "$a"
-    if [ ! -f "$a/exe.xml" ]; then
-        sed 's/$/\r/' "$REPO/config/exe.xml" > "$a/exe.xml"
-    elif ! grep -q fsxrumble.exe "$a/exe.xml"; then
-        echo "note: $a/exe.xml exists without fsxrumble; add the entry from config/exe.xml for controller rumble"
-    fi
-
-    local cfg; cfg=$(fsx_cfg "$a")
-    log "${cfg##*/}: DX10 mode, job scheduler mask, trusted fsxrumble"
-    local py="python3 -I $REPO/scripts/fsxcfg.py"
-    $py "$cfg" set GRAPHICS D3D10 1             # without it FSX takes its DX9 path, which can't render here
-    $py "$cfg" set JobScheduler AffinityMask 62 # FSX's hyper-threading detection gives mask 2 under Rosetta
-    $py "$cfg" trust fsxrumble.exe
+    local a cfg py="python3 -I $REPO/scripts/fsxcfg.py"
+    while read -r a; do
+        mkdir -p "$a"
+        # An existing exe.xml is left alone: adding fsxrumble to the one FSX's first run wrote makes FSX wait on a
+        # "trust this add-on?" prompt that never shows under Wine (hourglass on the splash screen)
+        if [ ! -f "$a/exe.xml" ]; then
+            sed 's/$/\r/' "$REPO/config/exe.xml" > "$a/exe.xml"
+        elif ! grep -q fsxrumble.exe "$a/exe.xml"; then
+            echo "note: $a/exe.xml exists without fsxrumble; add the entry from config/exe.xml for controller rumble"
+        fi
+        cfg=$(fsx_cfg "$a")
+        log "${a##*/}/${cfg##*/}: DX10 mode, job scheduler mask, trusted fsxrumble"
+        $py "$cfg" set GRAPHICS D3D10 1             # without it FSX takes its DX9 path, which can't render here
+        $py "$cfg" set JobScheduler AffinityMask 62 # FSX's hyper-threading detection gives mask 2 under Rosetta
+        $py "$cfg" trust fsxrumble.exe
+    done < <(fsx_appdata_dirs)
     ok "FSX ready: ./fsxsilicon fsx (first run: answer Yes to the new default key mappings)"
 }
 
