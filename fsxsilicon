@@ -141,9 +141,10 @@ cmd_install() {
     local a cfg py="python3 -I $REPO/scripts/fsxcfg.py"
     while read -r a; do
         mkdir -p "$a"
-        # An existing exe.xml is left alone: adding fsxrumble to the one FSX's first run wrote makes FSX wait on a
-        # "trust this add-on?" prompt that never shows under Wine (hourglass on the splash screen)
-        if [ ! -f "$a/exe.xml" ]; then
+        # FSX's first run writes a sample exe.xml: one disabled placeholder add-on and Launch.ManualLoad=True (FSX
+        # then asks which add-ons to load on every start). Ours replaces that; any other exe.xml is left alone.
+        if [ ! -f "$a/exe.xml" ] || { grep -q 'C:\\MyPath\\Addon.exe' "$a/exe.xml" &&
+                                      [ "$(grep -c '<Launch.Addon>' "$a/exe.xml")" = 1 ]; }; then
             sed 's/$/\r/' "$REPO/config/exe.xml" > "$a/exe.xml"
         elif ! grep -q fsxrumble.exe "$a/exe.xml"; then
             echo "note: $a/exe.xml exists without fsxrumble; add the entry from config/exe.xml for controller rumble"
@@ -154,7 +155,7 @@ cmd_install() {
         $py "$cfg" set JobScheduler AffinityMask 62 # FSX's hyper-threading detection gives mask 2 under Rosetta
         $py "$cfg" trust fsxrumble.exe
     done < <(fsx_appdata_dirs)
-    ok "FSX ready: ./fsxsilicon fsx (first run: answer Yes to the new default key mappings)"
+    ok "FSX ready: ./fsxsilicon fsx (first run: Yes to the new default key mappings; Run, then Yes, for fsxrumble)"
 }
 
 cmd_status() {

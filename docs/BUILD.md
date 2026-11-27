@@ -102,15 +102,17 @@ kills a leftover one first.
 ## FSX (`./fsxsilicon install`)
 
 Copies `runtime/dxmt/*.dll`, `fsxopt.dll` and `fsxrumble.exe` into the FSX folder (`runtime/FSX` links to it). Then,
-in both of FSX's settings folders, it writes `exe.xml` (starts fsxrumble with FSX) if there isn't one and sets the
-options below. FSX: Steam Edition reads `%APPDATA%\Microsoft\FSX\fsx.CFG` when it is the only FSX installed, and
+in both of FSX's settings folders, it writes `exe.xml` (starts fsxrumble with FSX) and sets the options below. An
+`exe.xml` is only replaced when it is the sample FSX's first run writes (one disabled placeholder add-on, and
+`Launch.ManualLoad=True`, which makes FSX ask which add-ons to load on every start). FSX: Steam Edition reads `%APPDATA%\Microsoft\FSX\fsx.CFG` when it is the only FSX installed, and
 `FSX-SE\fsx_se.CFG` when it sits beside the boxed FSX. A config without these options makes FSX stop with "This
 graphics card does not meet minimum requirements for shader support", so `install` doesn't try to guess which one is used.
 - `[GRAPHICS] D3D10=1`: DX10 preview mode. Without it FSX takes its DX9 path, which can't render here, and quits.
 - `[JobScheduler] AffinityMask=62`: FSX's hyper-threading detection gives mask 2 under Rosetta.
-- `[Trusted] fsxrumble.exe.<hash>=1`: FSX asks once whether to trust a new add-on executable (and again after every
-  rebuild). Under Wine that prompt can be dismissed unseen, which records `=0` or `=-1`. Run `./fsxsilicon install` again
-  (FSX closed) after FSX has seen a new fsxrumble.exe.
+- `[Trusted] fsxrumble.exe.<hash>=1`: FSX asks whether to run a new add-on executable (on the first start, and again
+  after every rebuild of fsxrumble.exe): answer Run, then Yes to trusting it. Anything else records `=0` or `=-1` and
+  FSX no longer starts it; `./fsxsilicon install` (FSX closed) sets it back to 1. The hash is FSX's own, so `install`
+  can only fix an entry FSX has already written. (Before `winemac-offscreen-clamp.diff` this prompt was off screen.)
 
 **Window position**: while it loads, FSX parks its main window at 20000,20000. Cocoa windows can't go beyond 16000, so
 winemac clamps the frame and used to report the clamp back to FSX as a move; FSX then took 16000,16000 as the window's
@@ -118,7 +120,7 @@ real position, never brought it back on screen and saved it as `[MAIN] Location`
 window). `winemac-offscreen-clamp.diff` stops that report. For configs saved before the fix, `./fsxsilicon fsx` drops a
 `Location` that is off every screen.
 
-The first FSX run asks to set the new default key mappings: answer Yes.
+The first FSX run asks to set the new default key mappings: answer Yes. It also asks about fsxrumble (see above).
 
 **Rumble**: FSX only does force feedback through DirectInput, which Xbox controllers don't support (on Windows
 either). `fsxrumble` reads the aircraft state over SimConnect (touchdown sink rate, ground speed, stall and overspeed
