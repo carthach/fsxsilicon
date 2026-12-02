@@ -13,12 +13,14 @@
  * over Bluetooth (045E:0B20): report 0x03 = {enable mask, left trigger, right trigger, left (strong) motor,
  * right (weak) motor, duration x10 ms, delay, repeat}, strengths 0-100.
  *
- * Start it with FSX via exe.xml (see docs/BUILD.md); it exits when FSX quits.
+ * Start it with FSX via exe.xml (see docs/BUILD.md); it exits when FSX quits, or when the FSX process is gone
+ * (FSX doesn't always send SimConnect's quit message, e.g. when it crashes on exit).
  * Build: i686-w64-mingw32-gcc -O2 -o fsxrumble.exe fsxrumble.c -lhid -lsetupapi
  */
 #include <windows.h>
 #include <setupapi.h>
 #include <hidsdi.h>
+#include <tlhelp32.h>
 #include <stdio.h>
 #include <math.h>
 
@@ -174,6 +176,39 @@ static void effects(const struct state *s, const struct state *prev, DWORD now)
     }
 }
 
+/* FSX starts us through exe.xml, so it is our parent; otherwise take any running fsx.exe */
+static HANDLE open_fsx_process(void)
+{
+    PROCESSENTRY32 pe = { sizeof(pe) };
+    DWORD self = GetCurrentProcessId(), parent = 0, any = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+
+    if (snap == INVALID_HANDLE_VALUE) return NULL;
+    if (Process32First(snap, &pe))
+        do
+        {
+            if (pe.th32ProcessID == self) parent = pe.th32ParentProcessID;
+            else if (!lstrcmpiA(pe.szExeFile, "fsx.exe")) any = pe.th32ProcessID;
+        } while (Process32Next(snap, &pe));
+    CloseHandle(snap);
+    if (any && parent != any)
+    {
+        HANDLE h = parent ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent) : NULL;
+        char name[MAX_PATH], *base;
+        DWORD len = sizeof(name);
+        /* keep the parent only if it is fsx.exe */
+        if (h && QueryFullProcessImageNameA(h, 0, name, &len) && (base = strrchr(name, '\\')) &&
+            !lstrcmpiA(base + 1, "fsx.exe")) any = parent;
+        if (h) CloseHandle(h);
+    }
+    return any ? OpenProcess(SYNCHRONIZE, FALSE, any) : NULL;
+}
+
+static BOOL process_gone(HANDLE h)
+{
+    return h && WaitForSingleObject(h, 0) == WAIT_OBJECT_0;
+}
+
 static BOOL load_simconnect(void)
 {
     char path[MAX_PATH], *slash;
@@ -191,7 +226,7 @@ static BOOL load_simconnect(void)
 
 int main(int argc, char **argv)
 {
-    HANDLE sc = NULL;
+    HANDLE sc = NULL, fsx;
     struct state cur = { { 1 } }, prev;
     BOOL have_data = FALSE;
     int i, tries;
@@ -206,9 +241,11 @@ int main(int argc, char **argv)
     }
     if (!load_simconnect()) { log_msg("SimConnect.dll not found"); return 1; }
     log_msg("waiting for FSX");
+    if (!(fsx = open_fsx_process())) log_msg("fsx.exe process not found; relying on SimConnect's quit message");
 
     /* FSX may still be starting: retry for two minutes */
-    for (tries = 0; tries < 120 && FAILED(sc_open(&sc, "fsxrumble", NULL, 0, NULL, 0)); tries++) Sleep(1000);
+    for (tries = 0; tries < 120 && !process_gone(fsx) && FAILED(sc_open(&sc, "fsxrumble", NULL, 0, NULL, 0)); tries++)
+        Sleep(1000);
     if (!sc) { log_msg("could not connect to FSX"); return 1; }
     log_msg("connected to FSX");
     for (i = 0; i < V_COUNT; i++) sc_add(sc, 0, vars[i].name, vars[i].units, SC_DATATYPE_FLOAT64, 0.0f, (DWORD)-1);
@@ -222,6 +259,8 @@ int main(int argc, char **argv)
         BOOL quit = FALSE;
         while (SUCCEEDED(sc_next(sc, &msg, &size)))
         {
+            /* once FSX has gone, SimConnect reports success but hands back no message */
+            if (!msg || size < sizeof(SC_RECV)) { quit = TRUE; break; }
             if (msg->id == SC_RECV_ID_QUIT) quit = TRUE;
             else if (msg->id == SC_RECV_ID_SIMOBJECT)
             {
@@ -233,9 +272,10 @@ int main(int argc, char **argv)
             }
         }
         if (quit) { log_msg("FSX quit"); break; }
+        if (process_gone(fsx)) { log_msg("FSX process ended"); break; }
         Sleep(10);
     }
     pad_rumble(0, 0, 0);
-    sc_close(sc);
+    if (!process_gone(fsx)) sc_close(sc);   /* nothing to close against once FSX is gone */
     return 0;
 }

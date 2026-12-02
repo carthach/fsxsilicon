@@ -21,6 +21,11 @@ Windows Registry Editor Version 5.00
 "dxgi"="native,builtin"
 "gameoverlayrenderer"=""
 
+; Steam's browser draws with SwiftShader through the Vulkan loader CEF ships beside it. Since Wine 11.x the builtin
+; vulkan-1 (built without Vulkan here) is chosen over that copy and Steam's windows never appear.
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides]
+"vulkan-1"="native,builtin"
+
 ; Option opens FSX's menu bar
 [HKEY_CURRENT_USER\Software\Wine\Mac Driver]
 "LeftOptionIsAlt"="y"

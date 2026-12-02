@@ -24,12 +24,12 @@ their sources and build trees when they finish; Wine's are kept, because DXMT bu
 
 | step | result in `runtime/` |
 |---|---|
-| `deps` | `deps/lib`: x86_64 FreeType 2.13.3, GMP 6.3.0, Nettle 3.10.1, GnuTLS 3.8.9 |
+| `deps` | `deps/lib`: x86_64 FreeType 2.13.3, GMP 6.3.0, Nettle 3.10.2, libtasn1 4.21.0, GnuTLS 3.8.14 |
 | `x87sidecar` | `bin/x87sidecar`, built from the pinned release tag |
-| `wine` | `wine-install/`: Wine 11.0 with `patches/wine/*.diff` (run-time files only: `make install-lib`) |
+| `wine` | `wine-install/`: Wine 11.23 with `patches/wine/*.diff` (run-time files only: `make install-lib`) |
 | `llvm` | (`.work/toolchains/llvm-darwin`) LLVM 15.0.7 for x86_64 macOS: only the libraries and headers DXMT links against |
 | `dxmt` | `winemetal.so`/`winemetal.dll` in Wine; `dxmt/` d3d11, dxgi, d3d10core for the FSX folder |
-| `addons` | `addons/fsxopt.dll`, `addons/fsxrumble.exe` |
+| `addons` | `addons/fsxopt.dll`, `addons/fsxrumble.exe`, `addons/fsxdisplays.exe` |
 | `gamemode` | `Wine FSX.app` (see below) |
 
 **Wine** on macOS runs as x86_64 under Rosetta. Apple's clang can't run under Rosetta (libxcrun is arm64-only),
@@ -65,7 +65,11 @@ entitlements and no password. `./fsxsilicon` sets this unless `FSXSILICON_X87=0`
 
 ## Prefix (`./fsxsilicon setup`)
 
-- `wineboot -i`, skipping the Mono and Gecko prompts (`WINEDLLOVERRIDES=mscoree,mshtml=`).
+- `wineboot -i`, skipping the Mono and Gecko prompts (`WINEDLLOVERRIDES=mscoree,mshtml=`), then Wine Gecko 2.47.4
+  from WineHQ (checksums in `scripts/lib.sh`): FSX's Learning Center is HTML, shown through Wine's `mshtml`. At run
+  time only Mono stays disabled (`WINEDLLOVERRIDES=mscoree=`). Since `wineboot` ran with `mshtml` disabled, setup
+  registers it afterwards (`regsvr32 mshtml.dll`, 64- and 32-bit): without its `text/html` MIME handler the browser
+  control opens no page at all.
 - `config/wine.reg`, for `fsx.exe` only (`HKCU\Software\Wine\AppDefaults\fsx.exe`):
   - `Direct3D\renderer=gdi`: avoids wined3d's OpenGL probing (crashes in WoW64); FSX only uses D3D9 for caps checks.
     `wined3d-no3d-sm3-caps.diff` makes that adapter report Shader Model 3, or FSX refuses to start
@@ -74,6 +78,9 @@ entitlements and no password. `./fsxsilicon` sets this unless `FSXSILICON_X87=0`
     (the Steam overlay's hooks loop forever in Wine's exception handler).
   - `DirectSound\Resampler=linear` (with `dsound-linear-resampler-sse2.diff`).
   - and `HKCU\Software\Wine\Mac Driver`: `LeftOptionIsAlt=y`, `RightOptionIsAlt=y` (Option opens FSX's menu bar).
+- `config/wine.reg`, for `steamwebhelper.exe`: `DllOverrides` vulkan-1 = `native,builtin`. Steam's browser draws with
+  SwiftShader through the Vulkan loader CEF ships in its folder; Wine 11.23 picks its own vulkan-1 (built without
+  Vulkan) instead, and Steam's windows never appear (cef_log: "ANGLE Requires a minimum Vulkan instance version of 1.1").
 - Controller: Wine leaves raw-HID gamepads to its SDL backend, which this build doesn't have (Homebrew's SDL is arm64
   only), so an Xbox Wireless Controller over Bluetooth was ignored ("ignoring hidraw device 045e:0b20"). `setup` sets
   `HKLM\System\CurrentControlSet\Services\winebus\EnableHidraw` to `045E:0B20`; `./fsxsilicon controller A:B C:D` sets
@@ -108,11 +115,22 @@ in both of FSX's settings folders, it writes `exe.xml` (starts fsxrumble with FS
 `FSX-SE\fsx_se.CFG` when it sits beside the boxed FSX. A config without these options makes FSX stop with "This
 graphics card does not meet minimum requirements for shader support", so `install` doesn't try to guess which one is used.
 - `[GRAPHICS] D3D10=1`: DX10 preview mode. Without it FSX takes its DX9 path, which can't render here, and quits.
-- `[JobScheduler] AffinityMask=62`: FSX's hyper-threading detection gives mask 2 under Rosetta.
+- No `[JobScheduler] AffinityMask` (an earlier version set 62, which `install` now removes). With more than one job
+  scheduler thread FSX crashes while loading a flight or mission, in API.DLL's scheduler code or entering a system
+  call from it (Tutorial 1 loaded through `-flt`: 62 crashed in 4 of 6 loads, 14 in 3 of 4, none in 4 without a mask).
+  The cost is a slower load (about 145 s instead of 100 s for that mission).
 - `[Trusted] fsxrumble.exe.<hash>=1`: FSX asks whether to run a new add-on executable (on the first start, and again
   after every rebuild of fsxrumble.exe): answer Run, then Yes to trusting it. Anything else records `=0` or `=-1` and
-  FSX no longer starts it; `./fsxsilicon install` (FSX closed) sets it back to 1. The hash is FSX's own, so `install`
-  can only fix an entry FSX has already written. (Before `winemac-offscreen-clamp.diff` this prompt was off screen.)
+  FSX no longer starts it; `./fsxsilicon install` and `./fsxsilicon fsx` (FSX closed) set it back to 1. The hash is
+  FSX's own, so they can only fix an entry FSX has already written. (Before `winemac-offscreen-clamp.diff` this prompt
+  was off screen.) While the prompt is open FSX can crash loading scenery (in `api.dll`, from its terrain thread), so
+  after a rebuild of fsxrumble.exe answer it promptly; with the entry trusted, later starts don't ask.
+- `[DISPLAY.Device.<adapter>.0.<n>] Mode=<width>x<height>x32`: FSX goes full screen in this mode, one per display.
+  Any mode but the display's desktop size (in points, e.g. 2560x1440 on a 5K display) makes Wine switch the Mac's
+  display mode on every switch to full screen and back. `addons/fsxdisplays.exe` lists the displays as Wine sees
+  them, and `install` and `./fsxsilicon fsx` set each one's mode to its desktop size, so a mode picked in FSX's
+  settings is replaced on the next start. (That the picture fills the screen in full screen at all is
+  `winemac-dxmt-compat.diff`: DXMT's view used to keep its windowed size.)
 
 **Window position**: while it loads, FSX parks its main window at 20000,20000. Cocoa windows can't go beyond 16000, so
 winemac clamps the frame and used to report the clamp back to FSX as a move; FSX then took 16000,16000 as the window's

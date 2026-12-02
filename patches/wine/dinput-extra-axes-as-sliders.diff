@@ -1,0 +1,14 @@
+--- a/dlls/dinput/joystick_hid.c
++++ b/dlls/dinput/joystick_hid.c
+@@ -855,6 +855,11 @@
+             instance.wUsagePage = caps->usage_page;
+             instance.wUsage = j;
+             instance.guidType = *object_usage_to_guid( instance.wUsagePage, instance.wUsage );
++            /* fsxsilicon: an axis past the six X..Rz slots (instance 6+, e.g. an Xbox controller's triggers, whose
++             * Brake/Accelerator usages map onto the Rz/Y slots the sticks already use) keeps its X..Rz type here,
++             * so c_dfDIJoystick/2 formats never place it and games can't see it. Report it as a slider. */
++            if ((instance.dwType & DIDFT_ABSAXIS) && DIDFT_GETINSTANCE( instance.dwType ) >= 6)
++                instance.guidType = GUID_Slider;
+             instance.wReportId = caps->report_id;
+             instance.wCollectionNumber = caps->link_collection;
+             instance.dwDimension = caps->units;

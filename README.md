@@ -37,7 +37,8 @@ prefix holding Steam and FSX) and `.work/` (downloads, sources, build trees). Se
 `FSXSILICON_WORK` to put them elsewhere. Every build step is skipped once done; `scripts/build.sh <step>` after
 deleting its stamp in `.work/stamps/` redoes one.
 
-Tips: Option+Enter toggles full screen (macOS Game Mode then applies). Option opens FSX's menu bar.
+Tips: Option+Enter toggles full screen (macOS Game Mode then applies). Option opens FSX's menu bar. On a Retina
+display the picture is upscaled 2x with MetalFX; `DXMT_METALFX_SPATIAL_SWAPCHAIN=0 ./fsxsilicon fsx` turns that off.
 An Xbox Wireless Controller over Bluetooth works out of the box, with rumble; other pads: `./fsxsilicon controller VID:PID`.
 
 ## Status
@@ -54,20 +55,26 @@ An Xbox Wireless Controller over Bluetooth works out of the box, with rumble; ot
 
 ## How it works
 
-- **Wine 11.0** (x86_64 build run under Rosetta, WoW64 for 32-bit FSX) with the patches in `patches/wine`:
+- **Wine 11.23** (x86_64 build run under Rosetta, WoW64 for 32-bit FSX) with the patches in `patches/wine`:
   - `ntdll-x87sidecar-cooperative.diff` re-launches 32-bit processes through x87sidecar when `ROSETTA_X87_PATH`
     is set (Rosetta runs x87 code ~270x slower than SSE; FSX is all x87). `./fsxsilicon` sets it; `FSXSILICON_X87=0` doesn't.
   - `dsound-linear-resampler-sse2.diff` makes DirectSound mixing cheap (opt-in per app: `Resampler=linear`).
   - `msvcrt-musl-sse2.diff` builds the C runtime's maths functions with SSE2 instead of x87 on 32-bit.
   - `d3d10-null-variable-buffer.diff` fixes a crash in d3d10 effects that FSX hits and speeds up matrix writes.
+  - `dinput-extra-axes-as-sliders.diff` reports axes beyond X..Rz as sliders, so FSX sees an Xbox controller's triggers.
+  - `ntdll-suspend-syscall-return-context.diff` reports the right stack pointer for a thread suspended on its way out
+    of a syscall (Steam's webhelper crashed in a loop on a wrong one).
   - `wined3d-no3d-sm3-caps.diff` lets FSX's DX9 capability check pass while it renders through DX10.
   - `kernelbase-steamwebhelper-inprocess-gpu.diff` fixes Steam's black window on macOS.
-  - `winemac-dxmt-compat.diff`: the window lookup table DXMT expects, in the layout Wine 11 no longer has.
+  - `winemac-dxmt-compat.diff`: the window lookup table DXMT expects, in the layout Wine 11 no longer has. It also keeps
+    DXMT's Metal view from being hidden whenever the window draws with GDI (menus), and resizes it with the window
+    (full screen showed a window-sized picture in one corner).
   - `winemac-offscreen-clamp.diff` keeps FSX's main window from getting stuck off screen after loading.
 - **DXMT** (`patches/dxmt/dxmt-fsx.diff`), its 32-bit side built with llvm-mingw:
   - 32-bit uploads (staging ring, constant buffers) become `memcpy` instead of a WoW64 call per update.
   - Vertex shader variants without an input layout no longer fail to build a Metal pipeline.
   - Loads `fsxopt.dll` from the game folder when present.
+  - Point-filtered samplers become linear: FSX samples its sky gradients that way, which gave the sky hard bands.
 - **fsxopt.dll** (`tools/fsxopt`): an SSE2 reimplementation of FSX's CPU vertex transform
   (`GDevice_DrawImmediate`). It changes no game code: it repoints the DX10 device object at a copy of its
   vtable. It checks itself against FSX's own results for the first 4000 draws before switching over.
@@ -84,8 +91,8 @@ and the problems they solve.
 | `fsxsilicon` | the command-line entry point |
 | `scripts/` | `build.sh` (all build steps), `lib.sh` (paths, pinned versions and checksums), helpers |
 | `config/` | Wine registry settings and FSX's add-on launcher file |
-| `patches/` | our changes to Wine 11.0 and DXMT |
-| `tools/` | fsxopt and fsxrumble sources |
+| `patches/` | our changes to Wine 11.23 and DXMT |
+| `tools/` | fsxopt, fsxrumble and fsxdisplays sources |
 | `LICENSES/` | the LGPL text that applies to `patches/` |
 
 ## Legal

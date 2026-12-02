@@ -1,15 +1,39 @@
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -253,6 +253,8 @@
+ };
+ 
+ extern struct macdrv_client_surface *impl_from_client_surface(struct client_surface *client);
++extern bool macdrv_is_dxmt_view(WineContentView *view); /* fsxsilicon: winemac-dxmt-compat.diff */
++extern void macdrv_update_dxmt_surfaces(HWND toplevel); /* fsxsilicon: winemac-dxmt-compat.diff */
+ extern bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_surface *surface);
+ 
+ extern struct macdrv_win_data *get_win_data(HWND hwnd);
+--- a/dlls/winemac.drv/surface.c
++++ b/dlls/winemac.drv/surface.c
+@@ -178,7 +178,9 @@
+      * content in the window_surface */
+     if ((data = get_win_data(window_surface->hwnd)))
+     {
+-        if (data->client_view)
++        /* fsxsilicon: not DXMT's view: DXMT presents straight to its Metal layer and never calls
++         * client_surface_present() to show it again, so FSX's 3D view would vanish after any GDI drawing */
++        if (data->client_view && !macdrv_is_dxmt_view(data->client_view))
+         {
+             macdrv_set_view_hidden(data->client_view, TRUE);
+             data->client_view = NULL;
 --- a/dlls/winemac.drv/vulkan.c
 +++ b/dlls/winemac.drv/vulkan.c
-@@ -30,6 +30,8 @@
- #include <stdarg.h>
- #include <stdio.h>
+@@ -29,6 +29,8 @@
+ #include "macdrv.h"
+ 
  #include <dlfcn.h>
 +#include <pthread.h>
 +#include <stdlib.h>
  
- #include "ntstatus.h"
- #define WIN32_NO_STATUS
-@@ -139,3 +141,92 @@
+ WINE_DEFAULT_DEBUG_CHANNEL(vulkan);
+ 
+@@ -117,3 +119,124 @@
      *driver_funcs = &macdrv_vulkan_driver_funcs;
      return STATUS_SUCCESS;
  }
@@ -22,10 +46,10 @@
 + * surface. The surface is kept per window (DXMT creates its Metal view on top of it). */
 +struct dxmt_compat_win_data
 +{
-+    HWND          hwnd;
-+    macdrv_window cocoa_window;
-+    macdrv_view   cocoa_view;
-+    macdrv_view   client_cocoa_view;
++    HWND             hwnd;
++    WineWindow      *cocoa_window;
++    WineContentView *cocoa_view;
++    WineContentView *client_cocoa_view;
 +};
 +
 +struct dxmt_functions
@@ -33,12 +57,12 @@
 +    void (*macdrv_init_display_devices)(BOOL);
 +    struct dxmt_compat_win_data *(*get_win_data)(HWND hwnd);
 +    void (*release_win_data)(struct dxmt_compat_win_data *data);
-+    macdrv_window (*macdrv_get_cocoa_window)(HWND hwnd, BOOL require_on_screen);
-+    macdrv_metal_device (*macdrv_create_metal_device)(void);
-+    void (*macdrv_release_metal_device)(macdrv_metal_device d);
-+    macdrv_metal_view (*macdrv_view_create_metal_view)(macdrv_view v, macdrv_metal_device d);
-+    macdrv_metal_layer (*macdrv_view_get_metal_layer)(macdrv_metal_view v);
-+    void (*macdrv_view_release_metal_view)(macdrv_metal_view v);
++    WineWindow *(*macdrv_get_cocoa_window)(HWND hwnd, BOOL require_on_screen);
++    MTLDevice_id (*macdrv_create_metal_device)(void);
++    void (*macdrv_release_metal_device)(MTLDevice_id d);
++    WineMetalView *(*macdrv_view_create_metal_view)(WineContentView *v, MTLDevice_id d);
++    CAMetalLayer *(*macdrv_view_get_metal_layer)(WineMetalView *v);
++    void (*macdrv_view_release_metal_view)(WineMetalView *v);
 +    void (*on_main_thread)(void *block);
 +};
 +
@@ -48,6 +72,7 @@
 +static struct macdrv_client_surface *dxmt_client_surface(HWND hwnd)
 +{
 +    struct macdrv_client_surface *surface = NULL;
++    struct client_surface *client;
 +    unsigned int i, free_slot = ARRAY_SIZE(dxmt_surfaces);
 +
 +    pthread_mutex_lock(&dxmt_surfaces_lock);
@@ -56,13 +81,44 @@
 +        if (dxmt_surfaces[i].hwnd == hwnd) { surface = dxmt_surfaces[i].surface; break; }
 +        if (!dxmt_surfaces[i].hwnd && free_slot == ARRAY_SIZE(dxmt_surfaces)) free_slot = i;
 +    }
-+    if (!surface && free_slot < ARRAY_SIZE(dxmt_surfaces) && (surface = macdrv_client_surface_create(hwnd)))
++    /* same arguments as win32u's Vulkan surfaces: no pixel format, virtual (not raw) coordinates */
++    if (!surface && free_slot < ARRAY_SIZE(dxmt_surfaces) && (client = macdrv_CreateClientSurface(hwnd, 0, FALSE)))
 +    {
++        surface = impl_from_client_surface(client);
 +        dxmt_surfaces[free_slot].hwnd = hwnd;
-+        dxmt_surfaces[free_slot].surface = surface;
++        __atomic_store_n(&dxmt_surfaces[free_slot].surface, surface, __ATOMIC_RELEASE);
 +    }
 +    pthread_mutex_unlock(&dxmt_surfaces_lock);
 +    return surface;
++}
++
++/* Called with the win_data lock held (window surface flush), while dxmt_client_surface() takes the locks in the
++ * other order, so read without dxmt_surfaces_lock: entries are only ever added, and a pointer read is atomic. */
++bool macdrv_is_dxmt_view(WineContentView *view)
++{
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(dxmt_surfaces); i++)
++    {
++        struct macdrv_client_surface *surface = __atomic_load_n(&dxmt_surfaces[i].surface, __ATOMIC_ACQUIRE);
++        if (surface && surface->cocoa_view == view) return true;
++    }
++    return false;
++}
++
++/* win32u keeps only the client surfaces a GL or Vulkan swapchain has put to use in step with their window; DXMT's
++ * isn't one of them, so its view kept the size it was created with (in full screen, a window-sized picture in one
++ * corner). Called when a toplevel moves or resizes: client_surface_present() recomputes the surface's rects and
++ * sets the view frame. */
++void macdrv_update_dxmt_surfaces(HWND toplevel)
++{
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(dxmt_surfaces); i++)
++    {
++        struct macdrv_client_surface *surface = __atomic_load_n(&dxmt_surfaces[i].surface, __ATOMIC_ACQUIRE);
++        if (surface && surface->client.toplevel == toplevel) client_surface_present(&surface->client);
++    }
 +}
 +
 +static struct dxmt_compat_win_data *dxmt_get_win_data(HWND hwnd)
@@ -102,3 +158,13 @@
 +    macdrv_view_release_metal_view,
 +    NULL,                               /* on_main_thread: not used by DXMT */
 +};
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -1710,6 +1710,7 @@
+ 
+ done:
+     release_win_data(data);
++    macdrv_update_dxmt_surfaces(hwnd);  /* fsxsilicon: after release_win_data, as present takes it */
+ }
+ 
+ 

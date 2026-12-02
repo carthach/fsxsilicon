@@ -64,8 +64,20 @@ cmd_setup() {
     export FSXSILICON_X87=0          # installers don't need it
     if [ ! -f "$PREFIX/system.reg" ]; then
         log "creating Wine prefix: $PREFIX"
-        wine wineboot -i; wine_wait
+        WINEDLLOVERRIDES=mscoree,mshtml= wine wineboot -i; wine_wait   # no Mono/Gecko download prompts
     fi
+
+    # Wine's HTML engine, for FSX's Learning Center (and Steam's older HTML dialogs)
+    if [ ! -f "$PREFIX/drive_c/windows/syswow64/gecko/2.47.4/wine_gecko/xul.dll" ]; then
+        log "Wine Gecko 2.47.4"
+        wine msiexec /i "$(fetch "$GECKO_URL/wine-gecko-2.47.4-x86.msi" "$GECKO_X86_SHA256")" /q
+        wine msiexec /i "$(fetch "$GECKO_URL/wine-gecko-2.47.4-x86_64.msi" "$GECKO_X86_64_SHA256")" /q
+        wine_wait
+    fi
+    # wineboot ran with mshtml disabled, so it never registered it: without the text/html MIME handler the browser
+    # control can't open any page (BindToObject: class not registered)
+    wine 'C:\windows\system32\regsvr32.exe' /s mshtml.dll
+    wine 'C:\windows\syswow64\regsvr32.exe' /s mshtml.dll
 
     log "Wine settings (config/wine.reg)"
     wine regedit /S "Z:$(echo "$REPO/config/wine.reg" | tr / '\\')"
@@ -117,13 +129,33 @@ cmd_steam() {
     disown
     ok "Steam starting (log: $log; FSXSILICON_X87=${FSXSILICON_X87:-1})"
 }
-# Earlier builds let FSX save a window position off every screen (winemac-offscreen-clamp.diff); drop such a one
+
+# FSX goes full screen in the mode saved for each display; any mode but the desktop's own makes Wine switch the Mac's
+# display mode each time. Set each display's mode to its desktop size.
+fsx_fullscreen_modes() {
+    local a cfg sec mode displays
+    [ -f "$RUNTIME/addons/fsxdisplays.exe" ] || return 0
+    displays=$(wine "$RUNTIME/addons/fsxdisplays.exe" 2>/dev/null | tr -d '\r')
+    [ -n "$displays" ] || return 0
+    while read -r a; do
+        cfg=$(fsx_cfg "$a"); [ -f "$cfg" ] || continue
+        while IFS=$'\t' read -r sec mode; do
+            python3 -I "$REPO/scripts/fsxcfg.py" "$cfg" set "$sec" Mode "$mode"
+        done <<< "$displays"
+    done < <(fsx_appdata_dirs)
+}
+
+# Before starting FSX: drop a window position saved off every screen (earlier builds, winemac-offscreen-clamp.diff),
+# trust fsxrumble again, and set each display's full-screen mode
 cmd_fsx() {
     [ -f "$FSX_DIR/fsx.exe" ] || die "FSX isn't installed in the prefix yet"
     local a cfg
     while read -r a; do
-        cfg=$(fsx_cfg "$a"); [ ! -f "$cfg" ] || python3 -I "$REPO/scripts/fsxcfg.py" "$cfg" offscreen
+        cfg=$(fsx_cfg "$a"); [ -f "$cfg" ] || continue
+        python3 -I "$REPO/scripts/fsxcfg.py" "$cfg" offscreen
+        python3 -I "$REPO/scripts/fsxcfg.py" "$cfg" trust fsxrumble.exe   # a "no" to FSX's prompt, maybe unseen
     done < <(fsx_appdata_dirs)
+    fsx_fullscreen_modes
     cmd_steam -applaunch 314160
 }
 
@@ -150,11 +182,14 @@ cmd_install() {
             echo "note: $a/exe.xml exists without fsxrumble; add the entry from config/exe.xml for controller rumble"
         fi
         cfg=$(fsx_cfg "$a")
-        log "${a##*/}/${cfg##*/}: DX10 mode, job scheduler mask, trusted fsxrumble"
+        log "${a##*/}/${cfg##*/}: DX10 mode, default job scheduler, trusted fsxrumble"
         $py "$cfg" set GRAPHICS D3D10 1             # without it FSX takes its DX9 path, which can't render here
-        $py "$cfg" set JobScheduler AffinityMask 62 # FSX's hyper-threading detection gives mask 2 under Rosetta
+        # more than one job scheduler thread (an AffinityMask) crashes FSX while it loads under Wine + Rosetta
+        $py "$cfg" unset JobScheduler AffinityMask
         $py "$cfg" trust fsxrumble.exe
     done < <(fsx_appdata_dirs)
+    log "full-screen mode: each display's desktop size"
+    fsx_fullscreen_modes
     ok "FSX ready: ./fsxsilicon fsx (first run: Yes to the new default key mappings; Run, then Yes, for fsxrumble)"
 }
 

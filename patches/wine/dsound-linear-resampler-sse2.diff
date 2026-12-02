@@ -1,93 +1,78 @@
 --- a/dlls/dsound/mixer.c
 +++ b/dlls/dsound/mixer.c
-@@ -21,6 +21,11 @@
-  * License along with this library; if not, write to the Free Software
+@@ -22,6 +22,12 @@
   * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
   */
-+
-+/* fsxsilicon: use SSE2 for float maths in the 32-bit build; x87 code is slow under Rosetta */
+ 
++/* fsxsilicon: use SSE2 for float maths in the 32-bit build (x87 code is slow under Rosetta); this also
++ * defines __SSE__ below, which enables the SSE resampler */
 +#if defined(__i386__) && defined(__GNUC__) && !defined(__clang__)
 +#pragma GCC target("sse2", "fpmath=sse")
 +#endif
- 
++
  #include <assert.h>
  #include <stdarg.h>
-@@ -388,6 +393,63 @@
-             for (j = 0; j < fir_used; j++)
-                 sum += fir_copy[j] * cache[j];
-             dsb->put(dsb, i * ostride, channel, sum * dsb->firgain);
-+        }
-+    }
+ #include <math.h>	/* Insomnia - pow() function */
+@@ -844,7 +850,24 @@
+         upsample(freq_adjust_fixed_num, freq_acc_fixed_start, count, input, output);
+     }
+ }
 +
-+    return max_ipos;
++/* fsxsilicon: linear interpolation between input[ipos] and input[ipos + 1] */
++static void resample_linear(DWORD freq_adjust_num, DWORD freq_adjust_den, DWORD freq_acc_start,
++        UINT count, const float *input, float *output)
++{
++    float inv_den = 1.0f / freq_adjust_den;
++    DWORD frac = freq_acc_start;
++    UINT i, ipos = 0;
+ 
++    for (i = 0; i < count; ++i) {
++        float rem = frac * inv_den;
++        output[i] = input[ipos] + (input[ipos + 1] - input[ipos]) * rem;
++        frac += freq_adjust_num;
++        ipos += frac / freq_adjust_den;
++        frac %= freq_adjust_den;
++    }
 +}
 +
-+static UINT cp_fields_resample_linear(IDirectSoundBufferImpl *dsb, UINT count, LONG64 *freqAccNum)
-+{
-+    UINT i, channel;
-+    UINT istride = dsb->pwfx->nBlockAlign;
-+    UINT ostride = dsb->device->pwfx->nChannels * sizeof(float);
-+    UINT committed_samples = 0;
-+    UINT channels = dsb->mix_channels;
-+    LONG64 freqAcc_start = *freqAccNum;
-+    LONG64 freqAcc_end = freqAcc_start + count * dsb->freqAdjustNum;
-+    UINT max_ipos = freqAcc_end / dsb->freqAdjustDen;
-+    UINT required_input = max_ipos + 2;
-+    float *intermediate, *itmp;
-+    DWORD len = required_input * channels * sizeof(float);
-+
-+    *freqAccNum = freqAcc_end % dsb->freqAdjustDen;
-+
-+    if (!secondarybuffer_is_audible(dsb))
-+        return max_ipos;
-+
-+    if (!dsb->device->cp_buffer) {
-+        dsb->device->cp_buffer = malloc(len);
-+        dsb->device->cp_buffer_len = len;
-+    } else if (len > dsb->device->cp_buffer_len) {
-+        dsb->device->cp_buffer = realloc(dsb->device->cp_buffer, len);
-+        dsb->device->cp_buffer_len = len;
-+    }
-+    intermediate = dsb->device->cp_buffer;
-+
-+    if(dsb->use_committed) {
-+        committed_samples = (dsb->writelead - dsb->committed_mixpos) / istride;
-+        committed_samples = committed_samples <= required_input ? committed_samples : required_input;
-+    }
-+
-+    itmp = intermediate;
-+    for (channel = 0; channel < channels; channel++) {
-+        for (i = 0; i < committed_samples; i++)
-+            *(itmp++) = get_current_sample(dsb, dsb->committedbuff,
-+                dsb->writelead, dsb->committed_mixpos + i * istride, channel);
-+        for (; i < required_input; i++)
-+            *(itmp++) = get_current_sample(dsb, dsb->buffer->memory,
-+                    dsb->buflen, dsb->sec_mixpos + i * istride, channel);
-+    }
-+
-+    for (i = 0; i < count; ++i) {
-+        LONG64 pos = freqAcc_start + i * dsb->freqAdjustNum;
-+        UINT ipos = pos / dsb->freqAdjustDen;
-+        float frac = (float)(pos % dsb->freqAdjustDen) / dsb->freqAdjustDen;
-+
-+        for (channel = 0; channel < channels; channel++) {
-+            const float *cache = &intermediate[channel * required_input + ipos];
-+            dsb->put(dsb, i * ostride, channel, cache[0] + (cache[1] - cache[0]) * frac);
-         }
+ static UINT cp_fields_resample(IDirectSoundBufferImpl *dsb, float *vols, float *mix_buffer,
+         UINT count, DWORD *freqAccNum)
+ {
+@@ -939,13 +962,19 @@
+          * copies may overlap, so the order is important here. */
+         memcpy(channel_input_tail, channel_input + max_ipos, dsb->input_delay * sizeof(float));
+ 
+-        resample(dsb->freqAdjustNum, dsb->freqAdjustDen, freqAcc_equalized % dsb->freqAdjustDen,
+-                required_input, count, channel_input + freqAcc_equalized / dsb->freqAdjustDen,
+-                channel_output);
++        if (ds_linear_resampler)
++            /* two samples behind: the last output position can round down to max_ipos, and
++             * input[ipos + 1] must still be one we have read; earlier samples come from the tail */
++            resample_linear(dsb->freqAdjustNum, dsb->freqAdjustDen, freqAcc_start,
++                    count, channel_input + dsb->input_delay - 2, channel_output);
++        else
++            resample(dsb->freqAdjustNum, dsb->freqAdjustDen, freqAcc_equalized % dsb->freqAdjustDen,
++                    required_input, count, channel_input + freqAcc_equalized / dsb->freqAdjustDen,
++                    channel_output);
      }
  
-@@ -400,6 +462,8 @@
+     for (channel = 0; channel < DS_MAX_CHANNELS; ++channel)
+-        vols_firgain[channel] = vols[channel] * dsb->firgain;
++        vols_firgain[channel] = ds_linear_resampler ? vols[channel] : vols[channel] * dsb->firgain;
  
-     if (dsb->freqAdjustNum == dsb->freqAdjustDen)
-         adv = cp_fields_noresample(dsb, count); /* *freqAccNum is unmodified */
-+    else if (ds_linear_resampler)
-+        adv = cp_fields_resample_linear(dsb, count, freqAccNum);
-     else
-         adv = cp_fields_resample(dsb, count, freqAccNum);
+     put_samples(dsb, count, channels, count + FIR_WIDTH - 1, vols_firgain, output, mix_buffer);
  
 --- a/dlls/dsound/dsound_main.c
 +++ b/dlls/dsound/dsound_main.c
-@@ -81,6 +81,7 @@
+@@ -33,6 +33,7 @@
+  */
+ 
+ #include <stdarg.h>
++#include <string.h>
+ 
+ #define COBJMACROS
+ #include "windef.h"
+@@ -71,6 +72,7 @@
  
  /* All default settings, you most likely don't want to touch these, see wiki on UsefulRegistryKeys */
  int ds_hel_buflen = 32768 * 2;
@@ -95,16 +80,15 @@
  
  /*
   * Get a config key from either the app-specific or the default config
-@@ -131,11 +132,16 @@
- 
+@@ -122,10 +124,15 @@
      if (!get_config_key( hkey, appkey, "HelBuflen", buffer, MAX_PATH ))
          ds_hel_buflen = atoi(buffer);
-+
-+    /* fsxsilicon: "linear" swaps the FIR resampler for linear interpolation (much cheaper; the FIR
-+     * is ~66 multiply-adds per channel per sample, slow as 32-bit code under Rosetta) */
-+    if (!get_config_key( hkey, appkey, "Resampler", buffer, MAX_PATH ))
-+        ds_linear_resampler = !strcasecmp( buffer, "linear" );
  
++    /* fsxsilicon: "linear" swaps the FIR resampler for linear interpolation (much cheaper; the FIR
++     * is 64 multiply-adds per channel per sample, slow as 32-bit code under Rosetta) */
++    if (!get_config_key( hkey, appkey, "Resampler", buffer, MAX_PATH ))
++        ds_linear_resampler = !_stricmp( buffer, "linear" );
++
      if (appkey) RegCloseKey( appkey );
      if (hkey) RegCloseKey( hkey );
  
@@ -116,24 +100,10 @@
 --- a/dlls/dsound/dsound_private.h
 +++ b/dlls/dsound/dsound_private.h
 @@ -35,6 +35,7 @@
- #define DS_MAX_CHANNELS 6
+ #define DS_MAX_CHANNELS 8
  
  extern int ds_hel_buflen;
 +extern int ds_linear_resampler;
  
  /*****************************************************************************
   * Predeclare the interface implementation structures
---- a/dlls/dsound/dsound_convert.c
-+++ b/dlls/dsound/dsound_convert.c
-@@ -35,6 +35,11 @@
-  */
- 
- 
-+/* fsxsilicon: use SSE2 for float maths in the 32-bit build; x87 code is slow under Rosetta */
-+#if defined(__i386__) && defined(__GNUC__) && !defined(__clang__)
-+#pragma GCC target("sse2", "fpmath=sse")
-+#endif
-+
- #include <stdarg.h>
- #include <math.h>
- 

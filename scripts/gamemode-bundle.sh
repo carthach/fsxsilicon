@@ -33,7 +33,7 @@ install)
 	<key>CFBundleName</key>			<string>Wine FSX</string>
 	<key>CFBundleExecutable</key>		<string>wine</string>
 	<key>CFBundlePackageType</key>		<string>APPL</string>
-	<key>CFBundleShortVersionString</key>	<string>11.0</string>
+	<key>CFBundleShortVersionString</key>	<string>11.23</string>
 	<key>LSApplicationCategoryType</key>	<string>public.app-category.simulation-games</string>
 	<key>LSSupportsGameMode</key>		<true/>
 	<key>NSHighResolutionCapable</key>	<true/>

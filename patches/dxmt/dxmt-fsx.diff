@@ -1,5 +1,5 @@
 diff --git a/src/d3d11/d3d11.cpp b/src/d3d11/d3d11.cpp
-index 948dc84..c2e5ab3 100644
+index 948dc84..d8b2f71 100644
 --- a/src/d3d11/d3d11.cpp
 +++ b/src/d3d11/d3d11.cpp
 @@ -238,6 +238,17 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
@@ -21,7 +21,7 @@ index 948dc84..c2e5ab3 100644
  }
  
 diff --git a/src/d3d11/d3d11_buffer.cpp b/src/d3d11/d3d11_buffer.cpp
-index c354db3..c904118 100644
+index c354db3..748009d 100644
 --- a/src/d3d11/d3d11_buffer.cpp
 +++ b/src/d3d11/d3d11_buffer.cpp
 @@ -89,7 +89,19 @@ public:
@@ -158,7 +158,7 @@ index d2ef5d4..8eb22dd 100644
  
    void *
 diff --git a/src/d3d11/d3d11_shader.cpp b/src/d3d11/d3d11_shader.cpp
-index e11d16c..7c6c526 100644
+index e11d16c..772ae99 100644
 --- a/src/d3d11/d3d11_shader.cpp
 +++ b/src/d3d11/d3d11_shader.cpp
 @@ -135,15 +135,22 @@ CreateVariantShader(MTLD3D11Device *pDevice, ManagedShader shader,
@@ -188,6 +188,22 @@ index e11d16c..7c6c526 100644
      }
  
      sm50_bitcode_t compile_result = nullptr;
+diff --git a/src/d3d11/d3d11_state_object.cpp b/src/d3d11/d3d11_state_object.cpp
+index f0a61f7..d53d3c3 100644
+--- a/src/d3d11/d3d11_state_object.cpp
++++ b/src/d3d11/d3d11_state_object.cpp
+@@ -703,6 +703,11 @@ StateObjectCache<D3D11_SAMPLER_DESC, D3D11SamplerState>::CreateStateObject(
+ 
+   WMTSamplerInfo info;
+ 
++  // fsxsilicon: FSX's DX10 path samples its sky gradients (32x32 sky_*.bmp, one row per elevation band) with
++  // MIN_MAG_MIP_POINT, so the sky shows hard horizontal bands. Sample those linearly; comparison samplers keep theirs.
++  if (desc.Filter == D3D11_FILTER_MIN_MAG_MIP_POINT)
++    desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
++
+   info.lod_average = false;
+   info.mip_filter = WMTSamplerMipFilterNotMipmapped;
+   // filter
 diff --git a/src/dxmt/dxmt_command_queue.cpp b/src/dxmt/dxmt_command_queue.cpp
 index 89ffc37..c907aff 100644
 --- a/src/dxmt/dxmt_command_queue.cpp
@@ -219,7 +235,7 @@ index e109af7..e446e33 100644
  
    std::pair<WMT::Buffer, uint64_t>
 diff --git a/src/dxmt/dxmt_ring_bump_allocator.hpp b/src/dxmt/dxmt_ring_bump_allocator.hpp
-index 5c92d92..24f05db 100644
+index 5c92d92..fe0cd93 100644
 --- a/src/dxmt/dxmt_ring_bump_allocator.hpp
 +++ b/src/dxmt/dxmt_ring_bump_allocator.hpp
 @@ -4,12 +4,23 @@

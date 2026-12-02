@@ -5,7 +5,7 @@
 | Files | Licence |
 |---|---|
 | `fsxsilicon`, `scripts/`, `config/`, `tools/`, `docs/` | MIT ([LICENSE](LICENSE)) |
-| `patches/wine/*.diff` | modify [Wine](https://www.winehq.org) 11.0: LGPL-2.1-or-later ([LICENSES/LGPL-2.1.txt](LICENSES/LGPL-2.1.txt)) |
+| `patches/wine/*.diff` | modify [Wine](https://www.winehq.org) 11.23: LGPL-2.1-or-later ([LICENSES/LGPL-2.1.txt](LICENSES/LGPL-2.1.txt)) |
 | `patches/dxmt/*` | modify [DXMT](https://github.com/3Shain/dxmt): LGPL-2.1 ([LICENSES/LGPL-2.1.txt](LICENSES/LGPL-2.1.txt)) |
 
 ## Third-party software used by the build
@@ -15,13 +15,13 @@ checksums in `scripts/lib.sh`) and builds them on your Mac; their licences apply
 
 | Project | Licence |
 |---|---|
-| [Wine](https://www.winehq.org) 11.0 | LGPL-2.1-or-later |
+| [Wine](https://www.winehq.org) 11.23 | LGPL-2.1-or-later |
 | [DXMT](https://github.com/3Shain/dxmt) | LGPL-2.1 (plus the licences of its submodules) |
 | [x87sidecar](https://github.com/athei/x87sidecar) | MIT. The build also copies its `rosetta_loader/src/coop_proto.h` (the cooperative handshake protocol) into Wine's source tree for `ntdll-x87sidecar-cooperative.diff`. |
 | [LLVM](https://llvm.org) 15.0.7 | Apache-2.0 with LLVM exception |
 | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | Apache-2.0 with LLVM exception, and mingw-w64's licences |
 | [FreeType](https://freetype.org) 2.13.3 | FreeType License or GPL-2.0 |
-| [GnuTLS](https://gnutls.org) 3.8.9, [Nettle](https://www.lysator.liu.se/~nisse/nettle/) 3.10.1, [GMP](https://gmplib.org) 6.3.0 | LGPL-2.1-or-later / LGPL-3.0-or-later or GPL-2.0-or-later |
+| [GnuTLS](https://gnutls.org) 3.8.14, [Nettle](https://www.lysator.liu.se/~nisse/nettle/) 3.10.2, [libtasn1](https://www.gnu.org/software/libtasn1/) 4.21.0, [GMP](https://gmplib.org) 6.3.0 | LGPL-2.1-or-later / LGPL-3.0-or-later or GPL-2.0-or-later |
 | Homebrew packages (`./fsxsilicon deps`) | their own licences |
 
 If you redistribute a build (for example a packaged `runtime/`), you take on those projects' obligations, such as

@@ -1,0 +1,25 @@
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -2595,6 +2595,22 @@
+             cpu->Flags |= WOW64_CPURESERVED_FLAG_RESET_STATE;
+         }
+         NtSetContextThread( GetCurrentThread(), &context->c );
++    }
++    else if ((char *)RSP_sig(sigcontext) > (char *)get_syscall_frame( data ) &&
++             (char *)RSP_sig(sigcontext) < (char *)get_kernel_stack( data ) + kernel_stack_size)
++    {
++        /* fsxsilicon: suspended on the way out of a syscall, after %rsp has moved above the frame but
++         * before it is back on the user stack. On macOS this window includes the _thread_set_tsd_base
++         * syscall, and Rosetta delivers a pending SIGUSR1 right after it, so it is hit often. The
++         * signal context holds kernel-stack registers there; reporting them makes stack samplers
++         * (Chromium's, in Steam's webhelper) copy from a kernel-stack %rsp up to StackBase and fault.
++         * Report the frame's user context instead. A context set while suspended here is not applied. */
++        struct xcontext context;
++
++        context.c.ContextFlags = CONTEXT_FULL | CONTEXT_SEGMENTS;
++        NtGetContextThread( GetCurrentThread(), &context.c );
++        wait_suspend( &context.c );
++        leave_handler( data, sigcontext );  /* %gs back to the TEB, as restore_context() would do */
+     }
+     else
+     {

@@ -24,18 +24,20 @@ JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
 MACOS_MIN=11.0
 
 # ---- pinned versions ---------------------------------------------------------------------------------------------
-WINE_VERSION=11.0
-WINE_URL=https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz
-WINE_SHA256=c07a6857933c1fc60dff5448d79f39c92481c1e9db5aa628db9d0358446e0701
+WINE_VERSION=11.23
+WINE_URL=https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz
+WINE_SHA256=b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f
 
 FREETYPE_URL=https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz
 FREETYPE_SHA256=0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289
 GMP_URL=https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
 GMP_SHA256=a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
-NETTLE_URL=https://ftp.gnu.org/gnu/nettle/nettle-3.10.1.tar.gz
-NETTLE_SHA256=b0fcdd7fc0cdea6e80dcf1dd85ba794af0d5b4a57e26397eee3bc193272d9132
-GNUTLS_URL=https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.9.tar.xz
-GNUTLS_SHA256=69e113d802d1670c4d5ac1b99040b1f2d5c7c05daec5003813c049b5184820ed
+NETTLE_URL=https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz
+NETTLE_SHA256=fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5
+LIBTASN1_URL=https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.21.0.tar.gz
+LIBTASN1_SHA256=1d8a444a223cc5464240777346e125de51d8e6abf0b8bac742ac84609167dc87
+GNUTLS_URL=https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.14.tar.xz
+GNUTLS_SHA256=7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a
 
 DXMT_REPO=https://github.com/3Shain/dxmt.git
 DXMT_COMMIT=25ea28f
@@ -53,6 +55,11 @@ X87SIDECAR_TAG=v1.9.1
 DXREDIST_URL=https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
 DXREDIST_SHA256=053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b
 STEAMSETUP_URL=https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe
+# Wine Gecko (Wine's HTML engine): FSX's Learning Center is HTML. The version and checksums Wine 11.23 expects
+# (dlls/appwiz.cpl/addons.c); x86 for FSX, x86_64 for 64-bit programs.
+GECKO_URL=https://dl.winehq.org/wine/wine-gecko/2.47.4
+GECKO_X86_SHA256=26cecc47706b091908f7f814bddb074c61beb8063318e9efc5a7f789857793d6
+GECKO_X86_64_SHA256=e590b7d988a32d6aa4cf1d8aa3aa3d33766fdd4cf4c89c2dcc2095ecb28d066f
 
 BREW_PACKAGES="mingw-w64 bison flex llvm lld cmake ninja meson ccache cabextract winetricks freetype"
 
@@ -102,8 +109,11 @@ xcode_dev() {
 wine_env() {
     export WINEPREFIX="$PREFIX"
     export WINESERVER="$WINE_INSTALL/bin/wineserver"
-    export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
+    export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree=}"   # no Mono (nothing here needs .NET, and no prompt)
     export WINEDEBUG="${WINEDEBUG:--all}"
+    # DXMT renders at the window's size in points and MetalFX upscales it 2x to the Retina panel: sharper than macOS
+    # stretching the picture, while FSX (not DPI-aware) keeps its menus at their normal size. 0 turns it off.
+    export DXMT_METALFX_SPATIAL_SWAPCHAIN="${DXMT_METALFX_SPATIAL_SWAPCHAIN:-1}"
     export DYLD_FALLBACK_LIBRARY_PATH="$DEPS/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
     # 32-bit processes start through x87sidecar (fast x87 under Rosetta); FSXSILICON_X87=0 turns it off
     if [ "${FSXSILICON_X87:-1}" = 1 ] && [ -x "$RUNTIME/bin/x87sidecar" ]; then

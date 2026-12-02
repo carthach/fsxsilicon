@@ -27,7 +27,7 @@ X86_CXX="${CCL}/usr/bin/clang++ -arch x86_64"
 X86_CFLAGS="-O2 -mmacosx-version-min=$MACOS_MIN"
 CROSS_CFLAGS="-O2"; [ "${FSXSILICON_DEBUG:-0}" = 1 ] && CROSS_CFLAGS="-g -O2"
 
-# ---- x86_64 FreeType, GMP, Nettle, GnuTLS (Wine runs as x86_64; without GnuTLS Steam can't reach its servers) ----
+# ---- x86_64 FreeType, GMP, Nettle, libtasn1, GnuTLS (Wine runs as x86_64; without GnuTLS Steam can't reach its servers) ----
 # autobuild DIR URL SHA256 [configure args...]: build an autotools package as shared x86_64 libraries into $DEPS
 autobuild() {
     unpack "$2" "$3" "$1"
@@ -43,9 +43,10 @@ build_deps() {
         autobuild freetype-2.13.3 "$FREETYPE_URL" "$FREETYPE_SHA256" \
             --without-harfbuzz --without-png --without-brotli --without-bzip2
         autobuild gmp-6.3.0 "$GMP_URL" "$GMP_SHA256" --disable-assembly
-        autobuild nettle-3.10.1 "$NETTLE_URL" "$NETTLE_SHA256" --disable-documentation --disable-assembler
-        autobuild gnutls-3.8.9 "$GNUTLS_URL" "$GNUTLS_SHA256" \
-            --with-included-libtasn1 --with-included-unistring --without-p11-kit --without-idn --without-brotli \
+        autobuild nettle-3.10.2 "$NETTLE_URL" "$NETTLE_SHA256" --disable-documentation --disable-assembler
+        autobuild libtasn1-4.21.0 "$LIBTASN1_URL" "$LIBTASN1_SHA256" --disable-doc   # GnuTLS no longer bundles its own copy
+        autobuild gnutls-3.8.14 "$GNUTLS_URL" "$GNUTLS_SHA256" \
+            --with-included-unistring --without-p11-kit --without-idn --without-brotli \
             --without-zstd --without-zlib --without-tpm --without-tpm2 --without-leancrypto --disable-doc \
             --disable-manpages --disable-tests --disable-tools --disable-cxx --disable-guile --disable-nls
     )
@@ -196,6 +197,7 @@ build_addons() {
         -shared -static -static-libgcc -o "$RUNTIME/addons/fsxopt.dll" "$REPO/tools/fsxopt/fsxopt.c"
     "$MINGW/i686-w64-mingw32-gcc" -O2 -mwindows -o "$RUNTIME/addons/fsxrumble.exe" \
         "$REPO/tools/fsxrumble/fsxrumble.c" -lhid -lsetupapi
+    "$MINGW/i686-w64-mingw32-gcc" -O2 -o "$RUNTIME/addons/fsxdisplays.exe" "$REPO/tools/fsxdisplays/fsxdisplays.c"
     done_step addons
 }
 

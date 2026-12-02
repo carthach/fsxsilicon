@@ -11,12 +11,10 @@
  # ifndef _POSIX_SPAWN_DISABLE_ASLR
  #  define _POSIX_SPAWN_DISABLE_ASLR 0x0100
  # endif
-@@ -519,8 +523,75 @@
-     free( argv[0] );
- #endif
+@@ -470,6 +474,73 @@
      execv( argv[1], argv + 1 );
-+}
-+
+ }
+ 
 +#ifdef __APPLE__
 +/* fsxsilicon: x87sidecar (fast x87 translation for Rosetta). When ROSETTA_X87_PATH names the sidecar,
 + * 32-bit processes are started through "<sidecar> --cooperative <wine> args..."; the sidecar sets
@@ -35,8 +33,8 @@
 +    for (i = 1; i <= count; i++) new_argv[i + 1] = argv[i];
 +    execv( sidecar, new_argv );
 +    free( new_argv );
- }
- 
++}
++
 +static void x87sidecar_handshake(void)
 +{
 +    const char *name = getenv( X87_COOP_ENV ), *dot;
@@ -87,7 +85,7 @@
  /* exec the appropriate wine loader for the specified machine */
  static NTSTATUS loader_exec( char **argv, WORD machine )
  {
-@@ -531,6 +602,9 @@
+@@ -480,6 +551,9 @@
      if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv );
  
      argv[1] = strdup( wineloader );
@@ -97,7 +95,7 @@
      preloader_exec( argv );
      return STATUS_INVALID_IMAGE_FORMAT;
  }
-@@ -2277,6 +2351,9 @@
+@@ -2090,6 +2164,9 @@
   */
  DECLSPEC_EXPORT void __wine_main( int argc, char *argv[] )
  {
