@@ -57,7 +57,8 @@ DXREDIST_SHA256=053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b
 STEAMSETUP_URL=https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe
 # Wine Gecko (Wine's HTML engine): FSX's Learning Center is HTML. The version and checksums Wine 11.23 expects
 # (dlls/appwiz.cpl/addons.c); x86 for FSX, x86_64 for 64-bit programs.
-GECKO_URL=https://dl.winehq.org/wine/wine-gecko/2.47.4
+GECKO_VERSION=2.47.4
+GECKO_URL=https://dl.winehq.org/wine/wine-gecko/$GECKO_VERSION
 GECKO_X86_SHA256=26cecc47706b091908f7f814bddb074c61beb8063318e9efc5a7f789857793d6
 GECKO_X86_64_SHA256=e590b7d988a32d6aa4cf1d8aa3aa3d33766fdd4cf4c89c2dcc2095ecb28d066f
 

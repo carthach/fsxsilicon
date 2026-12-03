@@ -1,7 +1,6 @@
 """Edit FSX's config file (fsx.CFG or fsx_se.CFG) in place (CRLF ini; keeps everything else as it is).
 
   python3 -I fsxcfg.py FILE set SECTION KEY VALUE   set KEY=VALUE in [SECTION] (adds the section or key if missing)
-  python3 -I fsxcfg.py FILE unset SECTION KEY       remove KEY from [SECTION] (and the section if that empties it)
   python3 -I fsxcfg.py FILE trust PREFIX            set every [Trusted] entry starting with PREFIX to 1
                                                      (FSX's "trust this add-on?" prompt can be dismissed unseen in Wine)
   python3 -I fsxcfg.py FILE offscreen               remove [MAIN] Location (the saved window position) if it is
@@ -55,20 +54,6 @@ def set_key(lines, section, key, value):
     lines.insert(end, '%s=%s' % (key, value))
 
 
-def unset_key(lines, section, key):
-    r = section_range(lines, section)
-    if r is None:
-        return False
-    start, end = r
-    for i in range(start, end):
-        if lines[i].split('=', 1)[0].strip().lower() == key.lower():
-            del lines[i]
-            if not any(l.strip() for l in lines[start:end - 1]):
-                del lines[start - 1:end - 1]   # the section header and any blank lines left in it
-            return True
-    return False
-
-
 # No display arrangement reaches this far; FSX saved positions like 14484,16760 before winemac-offscreen-clamp.diff
 OFFSCREEN = 10000
 
@@ -107,10 +92,6 @@ def main(argv):
         lines = load(argv[1])
         set_key(lines, argv[3], argv[4], argv[5])
         save(argv[1], lines)
-    elif len(argv) == 5 and argv[2] == 'unset':
-        lines = load(argv[1])
-        if unset_key(lines, argv[3], argv[4]):
-            save(argv[1], lines)
     elif len(argv) == 4 and argv[2] == 'trust':
         lines = load(argv[1])
         if trust(lines, argv[3]):

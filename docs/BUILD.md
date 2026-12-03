@@ -69,7 +69,9 @@ entitlements and no password. `./fsxsilicon` sets this unless `FSXSILICON_X87=0`
   from WineHQ (checksums in `scripts/lib.sh`): FSX's Learning Center is HTML, shown through Wine's `mshtml`. At run
   time only Mono stays disabled (`WINEDLLOVERRIDES=mscoree=`). Since `wineboot` ran with `mshtml` disabled, setup
   registers it afterwards (`regsvr32 mshtml.dll`, 64- and 32-bit): without its `text/html` MIME handler the browser
-  control opens no page at all.
+  control opens no page at all. `config/gecko-prefs.js` goes into both Gecko installs (`setup` and `install`): it turns
+  off Gecko's JavaScript JIT, which runs inside `fsx.exe` and made flights crash or exit while loading with more than
+  one FSX job scheduler thread.
 - `config/wine.reg`, for `fsx.exe` only (`HKCU\Software\Wine\AppDefaults\fsx.exe`):
   - `Direct3D\renderer=gdi`: avoids wined3d's OpenGL probing (crashes in WoW64); FSX only uses D3D9 for caps checks.
     `wined3d-no3d-sm3-caps.diff` makes that adapter report Shader Model 3, or FSX refuses to start
@@ -115,10 +117,9 @@ in both of FSX's settings folders, it writes `exe.xml` (starts fsxrumble with FS
 `FSX-SE\fsx_se.CFG` when it sits beside the boxed FSX. A config without these options makes FSX stop with "This
 graphics card does not meet minimum requirements for shader support", so `install` doesn't try to guess which one is used.
 - `[GRAPHICS] D3D10=1`: DX10 preview mode. Without it FSX takes its DX9 path, which can't render here, and quits.
-- No `[JobScheduler] AffinityMask` (an earlier version set 62, which `install` now removes). With more than one job
-  scheduler thread FSX crashes while loading a flight or mission, in API.DLL's scheduler code or entering a system
-  call from it (Tutorial 1 loaded through `-flt`: 62 crashed in 4 of 6 loads, 14 in 3 of 4, none in 4 without a mask).
-  The cost is a slower load (about 145 s instead of 100 s for that mission).
+- `[JobScheduler] AffinityMask=62`: five job scheduler threads (FSX's hyper-threading detection gives mask 2, one
+  thread, under Rosetta), so flights load faster. This needs Gecko's JavaScript JIT off (`config/gecko-prefs.js`,
+  copied into the prefix by `setup` and `install`): with it on, loading a flight crashed or exited in most tries.
 - `[Trusted] fsxrumble.exe.<hash>=1`: FSX asks whether to run a new add-on executable (on the first start, and again
   after every rebuild of fsxrumble.exe): answer Run, then Yes to trusting it. Anything else records `=0` or `=-1` and
   FSX no longer starts it; `./fsxsilicon install` and `./fsxsilicon fsx` (FSX closed) set it back to 1. The hash is

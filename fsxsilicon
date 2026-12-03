@@ -56,6 +56,15 @@ users_dir() { echo "$PREFIX/drive_c/users/$USER"; }
 fsx_appdata_dirs() { local m="$(users_dir)/AppData/Roaming/Microsoft"; echo "$m/FSX"; echo "$m/FSX-SE"; }
 fsx_cfg() { case "$1" in */FSX) echo "$1/fsx.CFG" ;; *) echo "$1/fsx_se.CFG" ;; esac; }
 
+# Wine Gecko preferences (config/gecko-prefs.js: no JavaScript JIT) into both Gecko installs
+gecko_prefs() {
+    local d
+    for d in "$PREFIX"/drive_c/windows/{syswow64,system32}/gecko/$GECKO_VERSION/wine_gecko/defaults/pref; do
+        [ -d "$d" ] && cp "$REPO/config/gecko-prefs.js" "$d/fsxsilicon.js"
+    done
+    return 0
+}
+
 # true if FILE is missing or is one of Wine's own DLLs
 is_wine_dll() { [ ! -f "$1" ] || LC_ALL=C grep -aq 'Wine builtin DLL' "$1"; }
 
@@ -68,12 +77,13 @@ cmd_setup() {
     fi
 
     # Wine's HTML engine, for FSX's Learning Center (and Steam's older HTML dialogs)
-    if [ ! -f "$PREFIX/drive_c/windows/syswow64/gecko/2.47.4/wine_gecko/xul.dll" ]; then
-        log "Wine Gecko 2.47.4"
-        wine msiexec /i "$(fetch "$GECKO_URL/wine-gecko-2.47.4-x86.msi" "$GECKO_X86_SHA256")" /q
-        wine msiexec /i "$(fetch "$GECKO_URL/wine-gecko-2.47.4-x86_64.msi" "$GECKO_X86_64_SHA256")" /q
+    if [ ! -f "$PREFIX/drive_c/windows/syswow64/gecko/$GECKO_VERSION/wine_gecko/xul.dll" ]; then
+        log "Wine Gecko $GECKO_VERSION"
+        wine msiexec /i "$(fetch "$GECKO_URL/wine-gecko-$GECKO_VERSION-x86.msi" "$GECKO_X86_SHA256")" /q
+        wine msiexec /i "$(fetch "$GECKO_URL/wine-gecko-$GECKO_VERSION-x86_64.msi" "$GECKO_X86_64_SHA256")" /q
         wine_wait
     fi
+    gecko_prefs
     # wineboot ran with mshtml disabled, so it never registered it: without the text/html MIME handler the browser
     # control can't open any page (BindToObject: class not registered)
     wine 'C:\windows\system32\regsvr32.exe' /s mshtml.dll
@@ -166,6 +176,7 @@ cmd_install() {
     [ -f "$FSX_DIR/fsx.exe" ] || die "FSX isn't installed yet: ./fsxsilicon steam, install FSX: Steam Edition, then run this again"
     [ -f "$RUNTIME/dxmt/d3d11.dll" ] && [ -f "$RUNTIME/addons/fsxopt.dll" ] || die "build first: ./fsxsilicon build"
 
+    gecko_prefs
     log "DXMT, fsxopt.dll, fsxrumble.exe -> FSX folder"
     cp "$RUNTIME"/dxmt/*.dll "$RUNTIME/addons/fsxopt.dll" "$RUNTIME/addons/fsxrumble.exe" "$FSX_DIR/"
     ln -sfn "${FSX_DIR#$RUNTIME/}" "$RUNTIME/FSX" 2>/dev/null || true
@@ -182,10 +193,9 @@ cmd_install() {
             echo "note: $a/exe.xml exists without fsxrumble; add the entry from config/exe.xml for controller rumble"
         fi
         cfg=$(fsx_cfg "$a")
-        log "${a##*/}/${cfg##*/}: DX10 mode, default job scheduler, trusted fsxrumble"
+        log "${a##*/}/${cfg##*/}: DX10 mode, 5 job scheduler threads, trusted fsxrumble"
         $py "$cfg" set GRAPHICS D3D10 1             # without it FSX takes its DX9 path, which can't render here
-        # more than one job scheduler thread (an AffinityMask) crashes FSX while it loads under Wine + Rosetta
-        $py "$cfg" unset JobScheduler AffinityMask
+        $py "$cfg" set JobScheduler AffinityMask 62 # FSX's hyper-threading detection gives mask 2 under Rosetta
         $py "$cfg" trust fsxrumble.exe
     done < <(fsx_appdata_dirs)
     log "full-screen mode: each display's desktop size"
